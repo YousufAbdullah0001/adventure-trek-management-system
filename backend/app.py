@@ -16,12 +16,33 @@ GET/POST requests and page reloads, still with no JavaScript.
 
 import sqlite3
 from datetime import date
-from flask import Flask, render_template, request, redirect, url_for, flash
+from flask import Flask, render_template, request, redirect, url_for, flash, session
+from functools import wraps
+from werkzeug.security import generate_password_hash, check_password_hash
 from database import get_connection, init_db
 
 app = Flask(__name__)
-app.secret_key = "dev-secret-key-change-me"  # only used to show flash messages
+app.secret_key = "change-this-secret-key-before-deployment"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id"): return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get("user_id"): return redirect(url_for("login", next=request.path))
+        if session.get("role") != "admin":
+            flash("You do not have permission to access the admin area.", "error")
+            return redirect(url_for("customer_home"))
+        return view(*args, **kwargs)
+    return wrapped
 
 @app.template_filter("money")
 def money_filter(value):
@@ -193,6 +214,7 @@ def build_fields_for_form(conn, config, record=None):
 
 
 @app.route("/")
+@admin_required
 def dashboard():
     conn = get_connection()
 
@@ -323,6 +345,7 @@ def dashboard():
 
 
 @app.route("/manage/<entity>")
+@admin_required
 def manage_list(entity):
     config = ENTITIES.get(entity)
     if not config:
@@ -354,6 +377,7 @@ def manage_list(entity):
 
 
 @app.route("/manage/<entity>/save", methods=["POST"])
+@admin_required
 def manage_save(entity):
     config = ENTITIES.get(entity)
     if not config:
@@ -365,6 +389,8 @@ def manage_save(entity):
 
     for field in config["fields"]:
         raw = request.form.get(field["name"], "").strip()
+        if entity == "users" and field["name"] == "role": raw = "customer"
+        if entity == "users" and field["name"] == "password_hash" and raw: raw = generate_password_hash(raw)
 
         if field["type"] == "select_fk" and field.get("nullable") and raw == "":
             value = None
@@ -402,6 +428,7 @@ def manage_save(entity):
 
 
 @app.route("/manage/<entity>/<int:record_id>/delete", methods=["POST"])
+@admin_required
 def manage_delete(entity, record_id):
     config = ENTITIES.get(entity)
     if not config:
@@ -423,6 +450,65 @@ def manage_delete(entity, record_id):
 
     return redirect(url_for("manage_list", entity=entity))
 
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        email=request.form.get("email","").strip().lower(); password=request.form.get("password","")
+        conn=get_connection(); user=conn.execute("SELECT * FROM users WHERE lower(email)=?",(email,)).fetchone(); conn.close()
+        valid=False
+        if user:
+            try: valid=check_password_hash(user["password_hash"],password)
+            except (ValueError,TypeError): valid=False
+            legacy={"hash_admin":"Admin@12345", **{f"hash{i}":"User@12345" for i in range(1,7)}}
+            if not valid and user["password_hash"] in legacy and password==legacy[user["password_hash"]]:
+                valid=True; conn=get_connection(); conn.execute("UPDATE users SET password_hash=? WHERE user_id=?",(generate_password_hash(password),user["user_id"])); conn.commit(); conn.close()
+        if valid:
+            session.clear(); session.update(user_id=user["user_id"],name=user["full_name"],role=user["role"])
+            return redirect(url_for("dashboard" if user["role"]=="admin" else "customer_home"))
+        flash("Invalid email or password.","error")
+    return render_template("auth.html",mode="login")
+
+@app.route("/register",methods=["GET","POST"])
+def register():
+    if request.method=="POST":
+        name=request.form.get("full_name","").strip(); email=request.form.get("email","").strip().lower(); phone=request.form.get("phone","").strip(); password=request.form.get("password","")
+        if not name or not email or len(password)<8:
+            flash("Enter your name, email and a password of at least 8 characters.","error")
+        else:
+            conn=get_connection()
+            try:
+                conn.execute("INSERT INTO users(full_name,email,password_hash,phone,role) VALUES(?,?,?,?, 'customer')",(name,email,generate_password_hash(password),phone)); conn.commit()
+                flash("Account created. Please sign in.","success"); return redirect(url_for("login"))
+            except sqlite3.IntegrityError: flash("This email is already registered.","error")
+            finally: conn.close()
+    return render_template("auth.html",mode="register")
+
+@app.route("/logout")
+def logout():
+    session.clear(); return redirect(url_for("login"))
+
+@app.route("/my-account")
+@login_required
+def customer_home():
+    if session.get("role")=="admin": return redirect(url_for("dashboard"))
+    conn=get_connection()
+    trips=conn.execute("SELECT t.trip_id,t.title,t.start_date,t.end_date,t.price,t.max_seats,d.name destination,t.max_seats-COALESCE((SELECT SUM(b.seats) FROM bookings b WHERE b.trip_id=t.trip_id AND b.booking_status!='cancelled'),0) seats_left FROM trips t JOIN destinations d ON d.destination_id=t.destination_id WHERE t.status='upcoming' ORDER BY t.start_date").fetchall()
+    bookings=conn.execute("SELECT b.booking_id,b.seats,b.total_amount,b.booking_status,t.title,t.start_date FROM bookings b JOIN trips t ON t.trip_id=b.trip_id WHERE b.user_id=? ORDER BY b.booking_id DESC",(session["user_id"],)).fetchall(); conn.close()
+    return render_template("customer.html",trips=trips,bookings=bookings)
+
+@app.route("/book/<int:trip_id>",methods=["POST"])
+@login_required
+def book_trip(trip_id):
+    if session.get("role")!="customer": return redirect(url_for("dashboard"))
+    try: seats=int(request.form.get("seats","1")); assert seats>0
+    except (ValueError,AssertionError): flash("Enter a valid seat count.","error"); return redirect(url_for("customer_home"))
+    conn=get_connection(); trip=conn.execute("SELECT t.trip_id,t.price,t.status,t.max_seats-COALESCE((SELECT SUM(b.seats) FROM bookings b WHERE b.trip_id=t.trip_id AND b.booking_status!='cancelled'),0) seats_left FROM trips t WHERE t.trip_id=?",(trip_id,)).fetchone()
+    if not trip or trip["status"]!="upcoming" or seats>trip["seats_left"]:
+        conn.close(); flash("Not enough seats are available.","error"); return redirect(url_for("customer_home"))
+    conn.execute("INSERT INTO bookings(user_id,trip_id,seats,total_amount,booking_status) VALUES(?,?,?,?, 'pending')",(session["user_id"],trip_id,seats,trip["price"]*seats)); conn.commit(); conn.close()
+    flash("Booking request submitted successfully.","success"); return redirect(url_for("customer_home"))
 
 def format_date_range(start_iso, end_iso):
     start = date.fromisoformat(start_iso)

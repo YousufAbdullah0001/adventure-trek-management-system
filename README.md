@@ -1,142 +1,114 @@
 # Adventure Trip & Trek Management System
 
-A simple admin dashboard for managing adventure trips, destinations,
-guides, vehicles, activities, bookings and payments — built with
-**Python (Flask) and SQLite, no JavaScript at all**.
+A Flask-based web dashboard for managing adventure trips, destinations, guides, vehicles, activities, users, bookings, and payments. The application uses **Python, Flask, SQLite, HTML, and CSS**.
 
-## How it's built (kept intentionally simple)
+## Quick start (Windows 10/11)
 
+The project includes automatic Windows setup and run scripts. **You do not need to install Python, create a virtual environment, or install Flask manually.**
+
+1. Extract the ZIP file.
+2. Open `Adventure-Trek-Management/backend/`.
+3. Double-click **`setup.bat`** and wait until it says setup completed.
+4. Double-click **`run.bat`** to start the application.
+5. Open **http://127.0.0.1:5000** in your browser.
+
+`run.bat` also calls `setup.bat` automatically if the project's virtual environment is missing. An internet connection is required for the first setup if Python or project packages need to be downloaded.
+
+## What setup.bat installs automatically
+
+- **Python 3.13.17 (64-bit):** If a suitable Python 3.13 installation is not already available, the script downloads the official installer from python.org and installs it silently under `D:\AI\Python\Python313`.
+- **Project virtual environment:** Creates `backend\.venv` using the detected Python installation.
+- **pip:** Upgrades pip inside the project virtual environment.
+- **Project dependencies:** Installs everything listed in `backend\requirements.txt` (currently Flask) into that virtual environment.
+
+No administrator permission is normally required. The setup script does not install unrelated developer tools; it installs Python and the dependencies this project actually requires. SQLite is included with Python, so a separate database server is not needed.
+
+## Storage locations
+
+The setup keeps Python and supporting cache/temp data on `D:` where possible:
+
+- Python (if downloaded): `D:\AI\Python\Python313`
+- pip download cache: `D:\AI\Cache\AdventureTrek\pip`
+- setup configuration: `D:\AI\Config\AdventureTrek`
+- temporary files and Python bytecode cache: `D:\AI\Temp\AdventureTrek`
+- project virtual environment: `backend\.venv` (inside the extracted project)
+
+If Python 3.13 is already installed elsewhere, the script can use that existing installation rather than downloading another copy. The project packages still go into the project's `.venv`.
+
+## Running and stopping
+
+Keep the command window open while using the application. Press `Ctrl + C` in that window to stop the Flask development server.
+
+You can also run the scripts from Command Prompt or PowerShell opened in the `backend` folder:
+
+```bat
+setup.bat
+run.bat
 ```
-Browser  <----  Flask (Python)  <----  SQLite database
-  just reads        app.py                adventure_trek.db
-  plain HTML        database.py
-  (no JS)           templates/index.html
-```
-
-- **No JavaScript anywhere.** The dashboard page has zero `<script>`
-  tags. Every number, table row and chart bar is calculated in Python
-  and already filled into the page before it reaches the browser.
-- **Backend**: Flask (`backend/app.py`) reads from SQLite, runs a few
-  SQL queries (stats, upcoming trips, revenue, bookings, resource
-  counts), and passes the results into an HTML template
-  (`backend/templates/index.html`) using Jinja2 — Flask's built-in
-  templating engine. Refreshing the page re-runs the queries.
-- **Database**: SQLite (`backend/adventure_trek.db`), created and
-  seeded automatically the first time the app runs, using Python's
-  built-in `sqlite3` module (no extra database driver needed). The
-  original 9-table design (users, destinations, guides, vehicles,
-  activities, trips, trip_activities, bookings, payments) is unchanged.
-- The original SQL Server scripts are kept in `database/mssql/` for
-  reference, and an equivalent SQLite schema is documented in
-  `database/sqlite/schema.sql` (the same schema `database.py` creates
-  automatically).
 
 ## Project structure
 
-```
+```text
 Adventure-Trek-Management/
 ├── backend/
-│   ├── app.py              # Flask routes + all the data logic (dashboard + CRUD)
-│   ├── database.py          # creates tables & seed data (SQLite)
+│   ├── app.py
+│   ├── database.py
 │   ├── requirements.txt
+│   ├── setup.bat
+│   ├── run.bat
 │   ├── templates/
-│   │   ├── index.html       # read-only dashboard, no JavaScript
-│   │   └── manage.html       # generic add/edit/delete page, reused for all 9 tables
 │   ├── static/
-│   │   ├── style.css
-│   │   └── manage.css        # styling for the Manage Data forms
-│   └── adventure_trek.db    # created automatically on first run (not in git)
+│   ├── .venv/                 # created by setup.bat; not included in ZIP
+│   └── adventure_trek.db      # created automatically on first run
 ├── database/
-│   ├── mssql/                # original SQL Server scripts (optional/reference)
-│   │   ├── adventure_trek.sql
-│   │   └── verification.sql
-│   └── sqlite/
-│       └── schema.sql        # same schema, SQLite flavor (for reading/reference)
+│   ├── mssql/                 # SQL Server reference scripts
+│   └── sqlite/                # SQLite schema reference
 └── README.md
 ```
 
-## Running it locally
+## Database
 
-**Requirement:** Python 3.9 or newer. Check with `python3 --version`.
+The application uses SQLite through Python's built-in `sqlite3` module; no separate database server or driver is required. On first launch, `database.py` creates `backend/adventure_trek.db`, creates the tables, and inserts sample data if the users table is empty.
 
-```bash
-# 1. Clone the repository
-git clone <your-repo-url>
-cd Adventure-Trek-Management/backend
+To reset the app to its initial sample data, stop the server and delete `backend/adventure_trek.db`. This permanently removes records stored in that database, so back it up first if needed.
 
-# 2. (Recommended) create a virtual environment
-python3 -m venv venv
-source venv/bin/activate        # on Windows: venv\Scripts\activate
+## Troubleshooting
 
-# 3. Install Flask (the only dependency)
-pip install -r requirements.txt
+- **Python download fails:** Check the internet connection, firewall, or proxy, then rerun `setup.bat`. The script downloads Python from the official python.org domain.
+- **Package installation fails:** Check the internet connection and rerun `setup.bat`.
+- **Port 5000 is already in use:** Close the other application using that port before running the project.
+- **Application does not start:** Run `setup.bat` first and read any error shown in the terminal.
 
-# 4. Run the app (this also creates and seeds the database)
-python3 app.py
+The Flask development server is intended for local development, not public production hosting. The included SQL Server scripts are reference files; the current Flask application uses SQLite.
 
-# 5. Open the dashboard
-# Visit http://127.0.0.1:5000 in your browser
-```
+## Contributors
 
-That's it — no JavaScript build step, no Node, no separate API calls.
-The first time you run it, `database.py` creates `adventure_trek.db`
-next to it and fills it with sample data.
-
-To start fresh, delete `backend/adventure_trek.db` and restart the app;
-it will be recreated and reseeded automatically.
-
-## Managing data (Add / Edit / Delete)
-
-Besides the read-only dashboard at `/`, there's a **Manage Data** section
-(linked from the sidebar) with a plain HTML page for each of the 9 tables:
-
-- `/manage/destinations`, `/manage/guides`, `/manage/vehicles`,
-  `/manage/activities`, `/manage/users`, `/manage/trips`,
-  `/manage/bookings`, `/manage/payments`
-
-Each page has:
-- A form at the top to **add** a new row (or **edit** an existing one —
-  click "Edit" on any row to load it into the form, "Save Changes" to
-  update it)
-- A table below listing every row, with **Edit** and **Delete** buttons
-
-This still uses no JavaScript — every add/edit/delete is a normal HTML
-form `POST` request, followed by a page reload that shows the updated
-data straight from the database. Dropdowns for related data (e.g.
-choosing a Destination when adding a Trip) are built from whatever
-rows already exist in that table.
-
-If you try to delete a row that other rows depend on (e.g. a
-Destination that a Trip still points to), the database's foreign key
-rules block it and the page shows a clear message instead of breaking.
-
-## How the data flows (for understanding, not just running)
-
-1. Browser requests `/`
-2. `app.py`'s `dashboard()` function runs several SQL queries against
-   `adventure_trek.db` (stats, upcoming trips, revenue per trip, recent
-   bookings, resource counts)
-3. The results are passed to `templates/index.html`
-4. Jinja2 fills in the `{{ ... }}` placeholders and loops (`{% for %}`)
-   with the real numbers
-5. Flask sends back one complete, already-filled HTML page — nothing
-   else needs to run in the browser
-
-## Database design
-
-- Primary keys, foreign keys and auto-increment columns
-- `NOT NULL`, `UNIQUE`, `CHECK` and `DEFAULT` constraints
-- `ON DELETE CASCADE` and `ON DELETE SET NULL` relationships
-- A many-to-many relationship (`trip_activities` between `trips` and `activities`)
-
-## Project scope
-
-This is a learning / portfolio project: a small, easy-to-read example
-of connecting a real database to a dashboard using a server-rendered
-approach, so the whole flow (database → Python → HTML) stays simple
-and easy to follow end-to-end, without needing to understand
-JavaScript, APIs or fetch calls.
+1. **Yousuf Abdullah**
+2. **Nihad Islam**
 
 ## License
 
 MIT — feel free to use this for learning or as a starting point.
+
+
+## User and Admin Access
+
+The application now provides separate Admin and Traveler (Customer) access. Open the application and use the sign-in page. New travelers can create an account using **Create an account**; public registration always creates a customer account.
+
+### Demo Admin Login
+- Email: `admin@trek.com`
+- Password: `Admin@12345`
+
+Legacy demo customer accounts (if present) use `User@12345`; users can also register with their own email.
+
+### Traveler Features
+- View upcoming trips and available seats
+- Submit a booking request with a seat quantity
+- View their own bookings and booking status
+
+### Admin Features
+- Access the admin dashboard and data-management pages
+- Manage trips, destinations, guides, vehicles, activities, users, bookings and payments
+- Customer accounts cannot access admin management URLs
+
+Passwords for newly registered accounts are stored as secure password hashes. Change the Flask `app.secret_key` before deploying this application publicly.
